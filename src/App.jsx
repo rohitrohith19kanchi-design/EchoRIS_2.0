@@ -37,9 +37,14 @@ const mapDatabaseMemory = (memory) => ({
   title: memory.title,
   description: memory.content || "",
   date: formatMemoryDate(memory.memory_date),
+  memoryDate: memory.memory_date
+    ? String(memory.memory_date).slice(0, 10)
+    : "",
   people: Array.isArray(memory.people) ? memory.people : [],
   place: memory.place || "Place not specified",
+  placeValue: memory.place || "",
   emotion: memory.emotion || "Wonder",
+  emotionValue: memory.emotion || "",
   visibility: memory.visibility || "private",
   color: "from-violet-500/20 to-indigo-500/10",
 });
@@ -67,6 +72,8 @@ export default function App() {
     const [selectedEmotion, setSelectedEmotion] = useState("All");
     const [showForm, setShowForm] = useState(false);
     const [selectedMemory, setSelectedMemory] = useState(null);
+    const [editingMemoryId, setEditingMemoryId] = useState(null);
+    const [isSavingMemory, setIsSavingMemory] = useState(false);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [viewMode, setViewMode] = useState("grid");
 
@@ -135,6 +142,89 @@ export default function App() {
         ...previous,
         [field]: value,
       }));
+    };
+
+    const emptyMemoryForm = {
+      title: "",
+      description: "",
+      date: "",
+      person: "",
+      place: "",
+      emotion: "",
+    };
+
+    const openCreateMemory = () => {
+      setForm({ ...emptyMemoryForm });
+      setEditingMemoryId(null);
+      setApiError("");
+      setShowForm(true);
+    };
+
+    const startEditingMemory = (memory) => {
+      setForm({
+        title: memory.title || "",
+        description: memory.description || "",
+        date: memory.memoryDate || "",
+        person: (memory.people || []).join(", "),
+        place: memory.placeValue || "",
+        emotion: memory.emotionValue || "",
+      });
+
+      setEditingMemoryId(memory.id);
+      setApiError("");
+      setShowDeleteConfirm(false);
+      setSelectedMemory(null);
+      setShowForm(true);
+    };
+
+    const handleUpdateMemory = async (event) => {
+      event.preventDefault();
+
+      if (!editingMemoryId || isSavingMemory) return;
+
+      setIsSavingMemory(true);
+      setApiError("");
+
+      try {
+        const originalMemory = memories.find(
+          (memory) => memory.id === editingMemoryId
+        );
+
+        if (!originalMemory) {
+          throw new Error("The memory could not be found in your archive.");
+        }
+
+        const updatedData = await memoryAPI.update(editingMemoryId, {
+          title: form.title.trim(),
+          content: form.description,
+          memory_date: form.date || null,
+          visibility: originalMemory.visibility || "private",
+          people: form.person
+            .split(",")
+            .map((person) => person.trim())
+            .filter(Boolean),
+          place: form.place.trim(),
+          emotion: form.emotion.trim(),
+        });
+
+        const updatedMemory = mapDatabaseMemory(updatedData);
+
+        setMemories((previous) =>
+          previous.map((memory) =>
+            memory.id === editingMemoryId ? updatedMemory : memory
+          )
+        );
+
+        setForm({ ...emptyMemoryForm });
+        setEditingMemoryId(null);
+        setShowForm(false);
+        setSelectedMemory(updatedMemory);
+        setShowDeleteConfirm(false);
+      } catch (error) {
+        setApiError(error.message || "Unable to update this memory.");
+      } finally {
+        setIsSavingMemory(false);
+      }
     };
 
     const deleteMemory = async () => {
@@ -271,7 +361,7 @@ export default function App() {
             setActivePage(page);
             window.scrollTo({ top: 0, behavior: "smooth" });
           }}
-          onOpenCreate={() => setShowForm(true)}
+          onOpenCreate={openCreateMemory}
           memoriesCount={memories.length}
           peopleCount={uniquePeople.size}
         />
@@ -313,7 +403,7 @@ export default function App() {
                 VAULT STATUS: ENCRYPTED
               </span>
               <button
-                onClick={() => setShowForm(true)}
+                onClick={openCreateMemory}
                 className="flex items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3.5 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20 hover:border-amber-400"
               >
                 <span>+ Inscribe Echo</span>
@@ -332,7 +422,7 @@ export default function App() {
             >
               {/* Hero Section */}
               <HeroSection
-                onInscribe={() => setShowForm(true)}
+                onInscribe={openCreateMemory}
                 onExploreTimeline={() => setActivePage("Timeline")}
                 memoriesCount={memories.length}
                 peopleCount={uniquePeople.size}
@@ -345,7 +435,7 @@ export default function App() {
                 memoriesCount={memories.length}
                 peopleCount={uniquePeople.size}
                 placesCount={uniquePlaces.size}
-                onInscribe={() => setShowForm(true)}
+                onInscribe={openCreateMemory}
                 onExploreNexus={() => {
                   const el = document.getElementById("relational-nexus-anchor");
                   el?.scrollIntoView({ behavior: "smooth" });
@@ -540,7 +630,7 @@ export default function App() {
                       </button>
                     )}
                     <button
-                      onClick={() => setShowForm(true)}
+                      onClick={openCreateMemory}
                       className="px-4 py-2 rounded-xl border border-amber-400/40 bg-amber-500/15 text-xs font-medium text-amber-200 hover:bg-amber-500/25"
                     >
                       + Inscribe New Memory
@@ -653,8 +743,14 @@ export default function App() {
           <MemoryFormModal
             form={form}
             updateForm={updateForm}
-            onSubmit={createMemory}
-            onClose={() => setShowForm(false)}
+            onSubmit={editingMemoryId ? handleUpdateMemory : createMemory}
+            onClose={() => {
+              setShowForm(false);
+              setEditingMemoryId(null);
+              setApiError("");
+            }}
+            isEditing={Boolean(editingMemoryId)}
+            isSaving={isSavingMemory}
           />
         )}
 
@@ -662,6 +758,7 @@ export default function App() {
         {selectedMemory && (
           <MemoryDetailModal
             memory={selectedMemory}
+            onEdit={() => startEditingMemory(selectedMemory)}
             onClose={() => {
               setSelectedMemory(null);
               setShowDeleteConfirm(false);
