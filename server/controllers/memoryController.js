@@ -470,3 +470,44 @@ export const updateMemory = async (req, res) => {
     });
   }
 };
+
+// DELETE (soft-delete) a memory
+export const deleteMemory = async (req, res) => {
+  try {
+    if (!isValidUUID(req.params.id)) {
+      return res.status(400).json({
+        message: "Invalid memory ID.",
+      });
+    }
+
+    const result = await withUserTransaction(
+      req.user.id,
+      (client) =>
+        client.query(
+          `UPDATE memories
+           SET deleted_at = CURRENT_TIMESTAMP,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = $1
+           AND user_id = $2
+           AND deleted_at IS NULL
+           RETURNING id`,
+          [req.params.id, req.user.id]
+        )
+    );
+
+    if (!result.rows.length) {
+      return res.status(404).json({
+        message: "Memory not found.",
+      });
+    }
+
+    res.json({
+      message: "Memory archived successfully.",
+    });
+  } catch (error) {
+    console.error("Delete memory error:", error.message);
+    res.status(500).json({
+      message: "Could not archive memory.",
+    });
+  }
+};
